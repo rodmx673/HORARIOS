@@ -9,13 +9,15 @@ import { TimetableProvider, useTimetable } from '@/components/timetable-provider
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, BookUser, Loader2, Contact, ClipboardList, BookCopy, Pin, CopyCheck, AlertTriangle } from 'lucide-react';
-import React from 'react';
+import { Users, BookUser, Loader2, Contact, ClipboardList, BookCopy, Pin, AlertTriangle, Wand2, FileCog, ListFilter } from 'lucide-react';
+import React, {useMemo, useState, useEffect, useRef} from 'react';
 import { AcademicDistributionView } from '@/components/academic-distribution-view';
 import { SubjectManagementView } from '@/components/subject-management-view';
 import { FixedScheduleView } from '@/components/fixed-schedule-view';
-import { CopyConfigurationView } from '@/components/copy-configuration-view';
+import { ManualAssignmentView } from '@/components/manual-assignment-view';
 import { RestrictionsReportView } from '@/components/restrictions-report-view';
+import { AlgorithmCriteriaView } from '@/components/algorithm-criteria-view';
+import { Button } from '@/components/ui/button';
 
 
 function GroupTimetableView() {
@@ -48,7 +50,7 @@ function GroupTimetableView() {
               </SelectContent>
             </Select>
           </div>
-          <TimetableGrid grupoId={grupoSeleccionado || ''} />
+          <TimetableGrid grupoId={grupoSeleccionado || ''} isEditable={false} />
         </div>
       ) : (
         <div className="flex items-center justify-center h-full">
@@ -60,7 +62,32 @@ function GroupTimetableView() {
 }
 
 function TeacherTimetableView() {
-    const { docentes, docenteSeleccionado, setDocenteSeleccionado, isLoaded } = useTimetable();
+    const { grupos, docentes, docenteSeleccionado, setDocenteSeleccionado, grupoSeleccionado, isLoaded, asignacionDocentes } = useTimetable();
+    const [showAllTeachers, setShowAllTeachers] = useState(false);
+    const prevGrupoRef = useRef<string | null>(null);
+
+    const docentesDelGrupo = useMemo(() => {
+        if (!grupoSeleccionado || !asignacionDocentes[grupoSeleccionado]) return [];
+        const idsDocentes = new Set(Object.values(asignacionDocentes[grupoSeleccionado]));
+        return Object.values(docentes).filter(d => idsDocentes.has(d.id));
+    }, [grupoSeleccionado, asignacionDocentes, docentes]);
+
+    const teachersToShow = showAllTeachers ? Object.values(docentes) : docentesDelGrupo;
+
+    useEffect(() => {
+      if (prevGrupoRef.current !== grupoSeleccionado) {
+        setDocenteSeleccionado(null);
+        setShowAllTeachers(false);
+        prevGrupoRef.current = grupoSeleccionado;
+      }
+    }, [grupoSeleccionado, setDocenteSeleccionado]);
+
+    useEffect(() => {
+        const isSelectedInList = teachersToShow.some(d => d.id === docenteSeleccionado);
+        if (docenteSeleccionado && !isSelectedInList) {
+            setDocenteSeleccionado(null);
+        }
+    }, [showAllTeachers, teachersToShow, docenteSeleccionado, setDocenteSeleccionado]);
 
     if (!isLoaded) {
       return (
@@ -76,21 +103,25 @@ function TeacherTimetableView() {
                  <div className="space-y-4">
                     <div className="flex items-center gap-4">
                         <Label htmlFor="docente-selector" className="text-lg">Selecciona un docente:</Label>
-                        <Select value={docenteSeleccionado || ''} onValueChange={(val) => setDocenteSeleccionado(val)}>
+                        <Select value={docenteSeleccionado || ''} onValueChange={setDocenteSeleccionado}>
                             <SelectTrigger id="docente-selector" className="w-[280px]">
                                 <SelectValue placeholder="Selecciona un docente" />
                             </SelectTrigger>
                             <SelectContent>
-                                {Object.values(docentes).map(docente => (
+                                {teachersToShow.map(docente => (
                                     <SelectItem key={docente.id} value={docente.id}>
                                         {docente.id} - {docente.nombre}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
+                        <Button variant="outline" onClick={() => setShowAllTeachers(prev => !prev)} disabled={!grupoSeleccionado}>
+                            <ListFilter className="mr-2 h-4 w-4" />
+                            {showAllTeachers ? `Mostrar solo de ${grupos.find(g => g.id === grupoSeleccionado)?.nombre || 'grupo actual'}` : "Mostrar todos"}
+                        </Button>
                     </div>
                     {docenteSeleccionado ? (
-                        <TeacherScheduleGrid docenteId={docenteSeleccionado} />
+                        <TeacherScheduleGrid docenteId={docenteSeleccionado} highlightedGroupId={grupoSeleccionado} />
                     ) : (
                         <div className="flex items-center justify-center h-full pt-10">
                             <p className="text-muted-foreground">Selecciona un docente para ver su horario.</p>
@@ -113,21 +144,25 @@ function AppContent() {
           <AppHeader />
           <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
             <Tabs defaultValue="por-grupo" className="w-full">
-                <TabsList className="mb-4">
+                <TabsList className="mb-4 flex-wrap h-auto justify-start">
                     <TabsTrigger value="por-grupo"><Users className="w-4 h-4 mr-2" />Vista por Grupo</TabsTrigger>
                     <TabsTrigger value="por-docente"><BookUser className="w-4 h-4 mr-2" />Vista por Docente</TabsTrigger>
+                    <TabsTrigger value="asignacion-manual"><Wand2 className="w-4 h-4 mr-2" />Asignación Manual</TabsTrigger>
                     <TabsTrigger value="distribucion-academica"><ClipboardList className="w-4 h-4 mr-2" />Distribución Académica</TabsTrigger>
                     <TabsTrigger value="gestion-docentes"><Contact className="w-4 h-4 mr-2" />Gestión de Docentes</TabsTrigger>
                     <TabsTrigger value="gestion-asignaturas"><BookCopy className="w-4 h-4 mr-2" />Gestión de Asignaturas</TabsTrigger>
                     <TabsTrigger value="horarios-fijos"><Pin className="w-4 h-4 mr-2" />Horarios Fijos</TabsTrigger>
                     <TabsTrigger value="reporte-restricciones"><AlertTriangle className="w-4 h-4 mr-2" />Reporte de Restricciones</TabsTrigger>
-                    <TabsTrigger value="copiar-configuracion"><CopyCheck className="w-4 h-4 mr-2" />Copiar Configuración</TabsTrigger>
+                    <TabsTrigger value="criterios-algoritmo"><FileCog className="w-4 h-4 mr-2" />Criterios del Algoritmo</TabsTrigger>
                 </TabsList>
                 <TabsContent value="por-grupo">
                     <GroupTimetableView />
                 </TabsContent>
                 <TabsContent value="por-docente">
                     <TeacherTimetableView />
+                </TabsContent>
+                <TabsContent value="asignacion-manual">
+                    <ManualAssignmentView />
                 </TabsContent>
                  <TabsContent value="distribucion-academica">
                     <AcademicDistributionView />
@@ -144,8 +179,8 @@ function AppContent() {
                 <TabsContent value="reporte-restricciones">
                     <RestrictionsReportView />
                 </TabsContent>
-                <TabsContent value="copiar-configuracion">
-                    <CopyConfigurationView />
+                <TabsContent value="criterios-algoritmo">
+                    <AlgorithmCriteriaView />
                 </TabsContent>
             </Tabs>
           </main>
